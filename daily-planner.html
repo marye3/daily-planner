@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily planner</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f0fa;--card:#fff;--ink:#261c45;--accent:#6b3fd4;--late:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#17122a;--card:#251e40;--ink:#eee9fb;--accent:#b49bff;--late:#ff9a92}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+main{max-width:52rem;margin:auto;padding:2rem 1rem}
+input,select,button,.file{font:inherit;padding:.5rem .75rem;border:1px solid var(--accent);border-radius:.4rem;background:var(--card);color:var(--ink);max-width:100%}
+.bar{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0;align-items:center}
+.grow{flex:1;min-width:12rem}
+#board{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:.75rem;margin-top:1rem}
+section{background:var(--card);border-top:.35rem solid var(--accent);border-radius:.5rem;padding:1rem;min-height:9rem}
+h2{font-size:1.1rem;margin:0}
+article{margin-top:.75rem;overflow-wrap:anywhere}
+article .bar{margin:.5rem 0 0}
+.late{color:var(--late);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Daily planner</h1>
+<p id="sum"></p>
+<form id="f" class="bar">
+<input id="text" class="grow" placeholder="What needs doing?" aria-label="Task" required>
+<input id="date" type="date" aria-label="Date">
+<select id="pri" aria-label="Priority"><option value="1">High priority</option><option value="2" selected>Medium priority</option><option value="3">Low priority</option></select>
+<button id="add">Add task</button>
+<button type="button" id="cancel" hidden>Cancel</button>
+</form>
+<div class="bar">
+<input id="find" class="grow" type="search" placeholder="Search tasks" aria-label="Search tasks">
+<select id="when" aria-label="Show"><option value="">All dates</option><option value="today">Today and overdue</option><option value="week">Next 7 days and overdue</option></select>
+</div>
+<div id="board"></div>
+<div class="bar">
+<button id="link">Auto-save to a CSV file</button>
+<button id="export">Download CSV</button>
+<label class="file">Import CSV <input id="import" type="file" accept=".csv"></label>
+<button id="dupes">Remove duplicates</button>
+<button id="overdue">Delete overdue</button>
+<button id="undo" hidden>Undo delete</button>
+</div>
+<p id="msg" role="status"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id),KEY="daily-planner",STATES=["To do","In progress","Paused","Completed"];
+let tasks=[],editing=null,removed=null,handle=null,queue=Promise.resolve();
+const say=m=>$("msg").textContent=m;
+try{tasks=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){say("Could not read saved tasks. Import your CSV backup.")}
+const day=(n=0)=>{const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString("en-CA")};
+const csv=()=>["id,text,date,priority,status",...tasks.map(t=>[t.id,t.text,t.date,t.pri,STATES[t.state]].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(","))].join("\r\n");
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(tasks))}catch(e){say("Browser storage failed. Download a CSV to keep your tasks.")}
+  if(handle){const data=csv();queue=queue.then(async()=>{const w=await handle.createWritable();await w.write(data);await w.close();say("Saved to "+handle.name)}).catch(()=>say("CSV auto-save failed. Connect the file again."))}
+  render();
+}
+function el(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+function render(){
+  const q=$("find").value.toLowerCase(),w=$("when").value,limit=w==="today"?day():day(6);
+  const shown=tasks.filter(t=>t.text.toLowerCase().includes(q)&&(!w||(t.date&&t.date<=limit&&(t.state<3||t.date>=day())))).sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999")||a.pri-b.pri);
+  $("board").textContent="";
+  STATES.forEach((name,i)=>{
+    const col=el("section","",$("board")),mine=shown.filter(t=>t.state===i);
+    el("h2",name+" ("+mine.length+")",col);
+    mine.forEach(t=>{
+      const card=el("article","",col);el("strong",t.text,card);
+      const late=t.date&&t.date<day()&&i<3;
+      const info=el("div",(t.date?(late?"Overdue: ":t.date===day()?"Today: ":"")+t.date:"No date")+", "+["High","Medium","Low"][t.pri-1]+" priority",card);
+      if(late)info.className="late";
+      const row=el("div","",card);row.className="bar";
+      const s=el("select","",row);s.setAttribute("aria-label","Status");
+      STATES.forEach((n,j)=>s.add(new Option(n,j,false,j===i)));
+      s.onchange=()=>{t.state=+s.value;save()};
+      el("button","Edit",row).onclick=()=>{editing=t.id;$("text").value=t.text;$("date").value=t.date;$("pri").value=t.pri;$("add").textContent="Save changes";$("cancel").hidden=false;$("text").focus()};
+      el("button","Delete",row).onclick=()=>{removed=[t];tasks=tasks.filter(x=>x!==t);if(editing===t.id)reset();$("undo").hidden=false;save()};
+    });
+  });
+  const open=tasks.filter(t=>t.state<3);
+  $("sum").textContent=open.filter(t=>t.date===day()).length+" due today, "+open.filter(t=>t.date&&t.date<day()).length+" overdue, "+open.length+" open";
+}
+function reset(){editing=null;$("f").reset();$("date").value=day();$("add").textContent="Add task";$("cancel").hidden=true}
+$("f").onsubmit=e=>{
+  e.preventDefault();
+  const data={text:$("text").value.trim(),date:$("date").value,pri:+$("pri").value};
+  if(!data.text)return;
+  const t=tasks.find(x=>x.id===editing);
+  if(t)Object.assign(t,data);else tasks.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),state:0,...data});
+  reset();save();
+};
+$("cancel").onclick=reset;
+function drop(list,label){
+  if(!list.length)return say("No "+label+" found.");
+  removed=list;tasks=tasks.filter(t=>!list.includes(t));
+  if(editing&&!tasks.some(t=>t.id===editing))reset();
+  $("undo").hidden=false;save();say("Deleted "+list.length+" "+label+". Use Undo delete to restore them.");
+}
+$("dupes").onclick=()=>{const seen=new Set();drop(tasks.filter(t=>{const k=t.text.trim().toLowerCase()+"|"+t.date;if(seen.has(k))return true;seen.add(k);return false}),"duplicate tasks")};
+$("overdue").onclick=()=>drop(tasks.filter(t=>t.state<3&&t.date&&t.date<day()),"overdue tasks");
+$("find").oninput=$("when").onchange=render;
+$("undo").onclick=()=>{if(removed)tasks.push(...removed);removed=null;$("undo").hidden=true;save()};
+$("export").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv()],{type:"text/csv"}));a.download="tasks-"+day()+".csv";a.click()};
+$("link").onclick=async()=>{
+  if(!window.showSaveFilePicker)return say("This browser cannot auto-save to a file. Use Download CSV, or open the planner in Chrome or Edge on a computer.");
+  try{handle=await showSaveFilePicker({suggestedName:"tasks.csv",types:[{accept:{"text/csv":[".csv"]}}]});save()}catch(e){}
+};
+function parse(s){
+  const rows=[[""]];let quoted=false;
+  for(let i=0;i<s.length;i++){
+    const c=s[i],r=rows[rows.length-1];
+    if(c==='"'){if(quoted&&s[i+1]==='"'){r[r.length-1]+=c;i++}else quoted=!quoted}
+    else if(c===","&&!quoted)r.push("");
+    else if(c==="\n"&&!quoted)rows.push([""]);
+    else if(c!=="\r"||quoted)r[r.length-1]+=c;
+  }
+  return rows;
+}
+$("import").onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  let n=0;
+  parse(await file.text()).slice(1).forEach(([id,text,date,pri,status])=>{
+    if(!id||!text)return;
+    const t={id,text,date:date||"",pri:[1,2,3].includes(+pri)?+pri:2,state:Math.max(0,STATES.indexOf(status))};
+    const i=tasks.findIndex(x=>x.id===id);
+    if(i<0)tasks.push(t);else tasks[i]=t;n++;
+  });
+  e.target.value="";save();say("Imported "+n+" tasks.");
+};
+reset();render();
+</script>
+</body>
+</html>
