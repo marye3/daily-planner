@@ -10,10 +10,11 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
 main{max-width:52rem;margin:auto;padding:2rem 1rem}
-input,select,button,.file{font:inherit;padding:.5rem .75rem;border:1px solid var(--accent);border-radius:.4rem;background:var(--card);color:var(--ink);max-width:100%}
+input,select,button,.file{font:inherit;min-height:2.6rem;padding:.5rem .75rem;border:1px solid var(--accent);border-radius:.4rem;background:var(--card);color:var(--ink);max-width:100%}
 .bar{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0;align-items:center}
-.grow{flex:1;min-width:12rem}
-#board{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:.75rem;margin-top:1rem}
+.grow{flex:1;min-width:min(12rem,100%)}
+@media (max-width:30rem){main{padding:1rem .75rem}h1{font-size:1.6rem}#f select,#f button,#f input[type=date]{flex:1 1 100%}}
+#board{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(18rem,100%),1fr));gap:.75rem;margin-top:1rem}
 section{background:var(--card);border-top:.35rem solid var(--accent);border-radius:.5rem;padding:1rem;min-height:9rem}
 h2{font-size:1.1rem;margin:0}
 article{margin-top:.75rem;overflow-wrap:anywhere}
